@@ -1,0 +1,23 @@
+On-device photo analysis uses the following bundled files:
+
+  tf.min.js
+  TensorFlow.js 4.22.0, Apache License 2.0.
+  npm: @tensorflow/tfjs@4.22.0, dist/tf.min.js
+  Source: https://github.com/tensorflow/tfjs
+
+  mobilenet.min.js
+  TensorFlow.js MobileNet 2.1.1, Apache License 2.0.
+  npm: @tensorflow-models/mobilenet@2.1.1, dist/mobilenet.min.js
+  Source: https://github.com/tensorflow/tfjs-models/tree/master/mobilenet
+
+  model.json and weights.bin
+  Google MobileNet V2 classifier for ImageNet, width multiplier 0.50,
+  224-pixel input, model version 2. The source graph and original float
+  weight shards are the TensorFlow.js conversion distributed by TF Hub:
+  https://tfhub.dev/google/imagenet/mobilenet_v2_050_224/classification/2
+  Original files: model.json, group1-shard1of2.bin, group1-shard2of2.bin.
+  This copy contains modified, affine-quantized weights stored together in
+  weights.bin. The graph and small weight tensors retain their original
+  values. The manifest was updated to describe the packaged weights.
+
+The complete Apache License 2.0 text is in LICENSE.txt.

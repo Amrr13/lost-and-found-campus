@@ -1,0 +1,205 @@
+.figma-sheet {
+  --sheet-desktop: 1440px;
+  --sheet-mobile: 390px;
+  --sheet-gap: 32px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  padding: 40px 40px 72px;
+  background: #edf0f7;
+  color: #242842;
+  font: 500 16px/1.5 "Plus Jakarta Sans", "Segoe UI", sans-serif;
+}
+
+.figma-sheet *,
+.figma-sheet *::before,
+.figma-sheet *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+.figma-sheet [data-reveal],
+.figma-sheet [data-scroll-reveal],
+.figma-sheet [class*="animate-"] {
+  opacity: 1 !important;
+}
+
+.fs-sheet-header,
+.fs-overlay-title {
+  padding: 0 0 22px;
+  border-bottom: 1px solid #d4d9e8;
+}
+
+.fs-sheet-header > h1,
+.fs-artboard > h2,
+.fs-overlay-title > h2 {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: -.045em;
+  line-height: 1.15;
+}
+
+.fs-sheet-header > h1 { font-size: 2.65rem; }
+.fs-artboard > h2 { font-size: 1.65rem; }
+.fs-overlay-title > h2 { font-size: 2rem; }
+.fs-sheet-header p,
+.fs-overlay-title p {
+  margin: 7px 0 0;
+  color: #59627d;
+}
+
+.fs-artboard,
+.fs-overlay-gallery { margin-top: 42px; }
+
+.fs-artboard-pair {
+  display: grid;
+  grid-template-columns: var(--sheet-desktop) var(--sheet-mobile);
+  align-items: start;
+  gap: var(--sheet-gap);
+  margin-top: 14px;
+}
+
+.fs-frame-slot { margin: 0; }
+
+.fs-frame-slot > figcaption {
+  padding: 0 0 8px 1px;
+  color: #545d78;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.fs-frame {
+  box-sizing: border-box;
+  width: var(--fs-width);
+  container: lf-capture / inline-size;
+  background: #f8fafc;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px #d7dce8, 0 7px 22px #24315410;
+}
+
+.fs-frame[data-device="desktop"] {
+  --fs-width: var(--sheet-desktop);
+  --fs-viewport-height: 900px;
+}
+
+.fs-frame[data-device="mobile"],
+.fs-frame[data-device="specimen"] {
+  --fs-width: var(--sheet-mobile);
+  --fs-viewport-height: 844px;
+}
+
+.fs-frame[data-device="specimen"] {
+  --fs-viewport-height: 760px;
+}
+
+.fs-app {
+  position: relative;
+  min-height: var(--fs-viewport-height);
+  isolation: isolate;
+  border-radius: inherit;
+}
+
+.fs-app .app-nav {
+  position: absolute;
+}
+
+.fs-app .flow-actions-wrap,
+.fs-app .flow-handover { position: static; }
+.fs-app .flow-messages,
+.fs-app .radar-report-list { max-height: none; overflow: visible; }
+.fs-app .category-track,
+.fs-app .flow-chat-replies {
+  overflow: visible;
+  flex-wrap: wrap;
+}
+
+.fs-app .flow-confetti {
+  opacity: 1;
+  transform: translate(var(--dx), var(--dy)) rotate(var(--spin));
+}
+
+.fs-overlay-grid,
+.fs-sample-grid {
+  display: grid;
+  grid-template-columns: repeat(4, var(--sheet-mobile));
+  align-items: start;
+  gap: 26px 24px;
+  margin-top: 20px;
+}
+
+.fs-app .community-fixture-overlay {
+  position: absolute;
+  z-index: 70;
+  inset: 0;
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: 14px;
+  border-radius: inherit;
+  background: #17133a65;
+  backdrop-filter: blur(4px);
+}
+
+.fs-app .community-fixture-overlay .community-dialog {
+  position: relative;
+  inset: auto;
+  max-height: none;
+  width: min(420px, 100%);
+  overflow: visible;
+  margin: 0;
+}
+
+.fs-sample-app {
+  min-height: 0;
+  padding: 16px;
+  background: #fff;
+}
+
+.fs-button-grid {
+  display: grid;
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+}
+
+.fs-button-grid > span {
+  font-size: .6875rem;
+  font-weight: 700;
+  color: #59627d;
+}
+
+.fs-button-grid .btn { min-height: 34px; padding: 6px 7px; font-size: .66rem; }
+.fs-toast-stack { display: grid; gap: 9px; }
+.fs-toast-stack .toast { max-width: none; }
+.fs-component-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fs-component-row + .fs-component-row { margin-top: 11px; }
+.fs-component-row .radar-filter { cursor: default; }
+
+.fs-open-select {
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #dedbf1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 22px #30285c10;
+}
+
+.fs-open-select > div {
+  padding: 9px 11px;
+  color: #4a526c;
+  font-size: .8125rem;
+  font-weight: 650;
+}
+
+.fs-open-select > div[aria-selected="true"] {
+  background: #eeedff;
+  font-weight: 800;
+  color: #493cc9;
+}
+
+.fs-staged-dropdown {
+  width: min(100%, 320px);
+  margin: -8px 0 10px auto;
+}

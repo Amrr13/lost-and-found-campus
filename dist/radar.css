@@ -203,8 +203,8 @@
 }
 
 .radar-labels > .radar-quad-label {
-  top: 52%;
-  left: 55%;
+  top: 50%;
+  left: 53%;
   background: transparent;
   color: #476050;
 }
@@ -680,6 +680,10 @@
     width: max-content;
     max-width: 78px;
     font-size: .625rem;
+  }
+
+  .radar-labels > [data-campus-zone="Sports Complex"] {
+    left: 74%;
   }
 
   .radar-pin-shape {

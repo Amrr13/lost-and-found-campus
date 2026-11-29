@@ -13,6 +13,21 @@
   <link rel="stylesheet" href="community.css">
   <script src="assets/qrcode.js" defer></script>
   <script type="module" src="app.js"></script>
+  <script>
+    if (location.pathname === '/figma-sheet' && new URLSearchParams(location.hash.slice(1)).has('figmacapture')) {
+      const startCapture = () => {
+        if (!document.querySelector('[data-figma-sheet][data-capture-ready="true"]')) return;
+        observer.disconnect();
+        const script = document.createElement('script');
+        script.src = 'https://mcp.figma.com/mcp/html-to-design/capture.js';
+        script.async = true;
+        document.head.append(script);
+      };
+      const observer = new MutationObserver(startCapture);
+      observer.observe(document.documentElement, {childList: true, attributes: true, subtree: true});
+      startCapture();
+    }
+  </script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>

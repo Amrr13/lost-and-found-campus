@@ -495,6 +495,27 @@
 .community-dialog h2 { font-size: 1.25rem; margin: 10px 0 6px; }
 .community-dialog p { color: var(--community-muted); font-size: .9rem; line-height: 1.5; }
 .community-dialog .community-actions { margin-top: 16px; }
+.community-dialog-dismiss {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 44px;
+  padding: 0;
+}
+.community-dialog p.community-dialog-status:not(:empty) { margin-top: 11px; }
+.community-share-value {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 6px;
+  border: 1px solid #ddd9ef;
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #fff;
+  color: var(--community-ink);
+  font: inherit;
+  font-size: .84rem;
+}
+.community-dialog--fixture { position: relative; inset: auto; max-height: none; margin: 0 auto; animation: none; }
 .community-qr { display: grid; place-items: center; margin: 13px 0; }
 .community-qr img, .community-qr svg { width: min(100%, 190px); height: auto; }
 .community-reward-code {
@@ -533,3 +554,4 @@
 @media (prefers-reduced-motion: reduce) {
   .community *, .community *::before, .community *::after { scroll-behavior: auto !important; animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+.community-match-no-photo { display: grid; justify-items: center; gap: 4px; color: var(--community-muted, #64748b); font-size: .72rem; font-weight: 600; }

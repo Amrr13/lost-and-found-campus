@@ -11,7 +11,8 @@ const zones = {
 
 const filters = ['all', 'lost', 'found'];
 const labels = { all: 'All items', lost: 'Lost', found: 'Found' };
-const mapState = { filter: 'all', heat: false, selected: null, zoom: 1, x: 0, y: 0 };
+const mapDefault = { filter: 'all', heat: false, selected: null, source: 'pin', zoom: 1, x: 0, y: 0 };
+const mapState = { ...mapDefault };
 let mapObserver;
 
 function activeItems(state) {
@@ -129,15 +130,26 @@ function filterButtons(ctx) {
 }
 
 export function renderRadar(ctx) {
+  if (ctx.state.mapFixture) {
+    const previous = { ...mapState };
+    Object.assign(mapState, mapDefault, ctx.state.mapFixture);
+    try { return radarScreen(ctx); }
+    finally { Object.assign(mapState, previous); }
+  }
   if (ctx.state.mapItemId) {
     const target = activeItems(ctx.state).find(item => item.id === ctx.state.mapItemId);
     if (target) {
       mapState.selected = target.id;
+      mapState.source = 'pin';
       mapState.filter = 'all';
       Object.assign(mapState, { zoom: 1, x: 0, y: 0 });
     }
     ctx.state.mapItemId = undefined;
   }
+  return radarScreen(ctx);
+}
+
+function radarScreen(ctx) {
   const items = visibleItems(ctx.state);
   const positioned = visiblePins(ctx.state);
   const item = items.find(item => item.id === mapState.selected);
@@ -156,7 +168,7 @@ export function renderRadar(ctx) {
           <canvas class="radar-canvas" data-radar-canvas aria-hidden="true"></canvas>
           <div class="radar-heat-layer${mapState.heat ? ' is-active' : ''}" data-radar-heat aria-hidden="true">${heatSpots(positionReports(activeItems(ctx.state)))}</div>
           <div class="radar-labels" aria-hidden="true">
-            ${Object.values(zones).map(zone => `<span style="--label-x:${zone.x}%;--label-y:${zone.y}%">${zone.name}</span>`).join('')}
+            ${Object.values(zones).map(zone => `<span data-campus-zone="${zone.name}" style="--label-x:${zone.x}%;--label-y:${zone.y}%">${zone.name}</span>`).join('')}
             <span class="radar-quad-label" style="--label-x:45%;--label-y:46%">Central Quad</span>
           </div>
           <div class="radar-pins" data-radar-pins>${mapPins(ctx, positioned)}</div>
@@ -339,6 +351,20 @@ function drawCampus(canvas) {
   }
 }
 
+export function paintRadarFixture(root) {
+  const canvas = root.querySelector('[data-radar-canvas]');
+  if (!canvas) return;
+  drawCampus(canvas);
+  const picture = new Image();
+  picture.className = canvas.className;
+  picture.setAttribute('aria-hidden', 'true');
+  picture.alt = '';
+  picture.src = canvas.toDataURL();
+  canvas.replaceWith(picture);
+  const zoomOut = root.querySelector('[data-radar-action="zoom-out"]');
+  if (zoomOut) zoomOut.disabled = true;
+}
+
 export function bindRadar(ctx) {
   const screen = ctx.root.querySelector('.radar-screen');
   const map = screen?.querySelector('[data-radar-map]');
@@ -392,7 +418,12 @@ export function bindRadar(ctx) {
   function selectReport(id, fromList) {
     const position = visiblePins(ctx.state).find(pin => String(pin.item.id) === id);
     if (!position) return;
+    if (position.item.id === mapState.selected) {
+      closePreview(fromList ? 'list' : 'pin');
+      return;
+    }
     mapState.selected = position.item.id;
+    mapState.source = fromList ? 'list' : 'pin';
     if (mapState.zoom > 1) {
       mapState.x = (0.5 - position.x / 100) * map.offsetWidth * mapState.zoom;
       mapState.y = (0.5 - position.y / 100) * map.offsetHeight * mapState.zoom;
@@ -409,11 +440,12 @@ export function bindRadar(ctx) {
     }
   }
 
-  function closePreview() {
+  function closePreview(source = mapState.source) {
     const oldId = mapState.selected;
     mapState.selected = null;
     updateReports();
-    const selected = [...pinLayer.children].find(pin => pin.dataset.id === String(oldId));
+    const entries = source === 'list' ? list.children : pinLayer.children;
+    const selected = [...entries].find(entry => entry.dataset.id === String(oldId));
     selected?.focus({ preventScroll: true });
   }
 

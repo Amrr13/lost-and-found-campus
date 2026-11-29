@@ -174,10 +174,10 @@ function renderLeaderboard(ctx) {
     ${(views[tab] || renderHeroes)(ctx)}`;
 }
 
-function matchPhoto(ctx, item, title, status, alternative) {
-  const image = item?.image || alternative?.image;
+function matchPhoto(ctx, item, title, status) {
+  const image = item?.image;
   return `<figure class="community-match-photo">
-    <div>${image ? `<img src="${ctx.esc(image)}" alt="${ctx.esc(title)}" loading="lazy">` : ctx.icon('package', 30)}
+    <div>${image ? `<img src="${ctx.esc(image)}" alt="${ctx.esc(title)}" loading="lazy">` : `<span class="community-match-no-photo">${ctx.icon('package', 26)} No photo</span>`}
       <span class="community-chip community-chip--${status}">${status === 'lost' ? 'Lost' : 'Found'}</span>
     </div>
     <figcaption>${ctx.esc(title)}</figcaption>
@@ -189,7 +189,7 @@ function renderMatches(ctx, active) {
     return `<section class="community-surface community-empty">
       ${symbol(ctx, 'sparkles')}
       <h2>You’re all caught up</h2>
-      <p>New suggested matches for your lost reports will appear here.</p>
+      <p>When a found report shares details with one of your lost reports, we’ll suggest it here.</p>
     </section>`;
   }
   return `<section class="community-match-grid" aria-label="Suggested item matches">
@@ -198,15 +198,15 @@ function renderMatches(ctx, active) {
       const found = ctx.item(match.found);
       return `<article class="community-surface community-match">
         <div class="community-match-photos">
-          ${matchPhoto(ctx, lost, match.lostTitle, 'lost', found)}
+          ${matchPhoto(ctx, lost, match.lostTitle, 'lost')}
           <span class="community-match-link" aria-hidden="true">${ctx.icon('link', 17)}</span>
-          ${matchPhoto(ctx, found, match.foundTitle, 'found', lost)}
+          ${matchPhoto(ctx, found, match.foundTitle, 'found')}
         </div>
-        <span class="community-chip community-chip--indigo community-match-score">${ctx.icon('sparkles', 15)} ${match.score}% AI Visual &amp; Location Match</span>
+        <span class="community-chip community-chip--indigo community-match-score">${ctx.icon('sparkles', 15)} ${match.score}% match similarity${match.isExample ? ' · Example' : ''}</span>
         <p class="community-match-summary">${ctx.esc(match.summary)}</p>
         <div class="community-actions">
-          <button class="community-btn" type="button" data-accept-match="${ctx.esc(match.found)}">Yes, that’s mine!</button>
-          <button class="community-btn community-btn--quiet" type="button" data-dismiss-match="${ctx.esc(match.found)}">Dismiss</button>
+          <button class="community-btn" type="button" data-accept-match="${ctx.esc(match.found)}" data-lost-report="${ctx.esc(match.lost)}">Yes, that’s mine!</button>
+          <button class="community-btn community-btn--quiet" type="button" data-dismiss-match="${ctx.esc(match.found)}" data-lost-report="${ctx.esc(match.lost)}">Dismiss</button>
         </div>
       </article>`;
     }).join('')}
@@ -330,53 +330,65 @@ function renderProfile(ctx) {
     </div>`;
 }
 
-function dialog(container, body) {
+function dialog(container, body, { trigger = document.activeElement, onClose } = {}) {
   container.querySelector('.community-dialog')?.remove();
-  const trigger = document.activeElement;
   const element = document.createElement('dialog');
   element.className = 'community-dialog';
   element.setAttribute('aria-labelledby', 'community-dialog-title');
   element.innerHTML = body;
+  const description = element.querySelector('p');
+  if (description) {
+    description.id = 'community-dialog-description';
+    element.setAttribute('aria-describedby', description.id);
+  }
   container.append(element);
   element.addEventListener('close', () => {
     element.remove();
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    onClose?.();
   });
   element.addEventListener('click', event => {
-    if (event.target === element || event.target.closest('[data-dialog-close]')) element.close();
+    if (event.target.closest('[data-dialog-close]')) {
+      element.close();
+    } else if (event.target === element) {
+      const box = element.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) element.close();
+    }
   });
   element.showModal();
   return element;
 }
 
-function openReward(ctx, container, rewardId) {
-  const reward = rewards.find(entry => entry.id === rewardId);
-  const redeemed = ctx.state.redeemed.find(entry => entry.id === rewardId);
-  if (!reward) return;
+function rewardDialogBody(ctx, reward, redeemed) {
   const icon = symbol(ctx, reward.icon, reward.tone);
   const title = `<h2 id="community-dialog-title">${reward.name}</h2>`;
   const close = '<button class="community-btn community-btn--quiet" type="button" data-dialog-close>Close</button>';
   if (redeemed) {
-    dialog(container, `${icon}${title}<p>Your demo voucher is ready.</p>
+    return `${icon}${title}<p>Your demo voucher is ready.</p>
       <strong class="community-reward-code">${ctx.esc(redeemed.code)}</strong>
-      <div class="community-actions">${close}</div>`);
-    return;
+      <div class="community-actions">${close}</div>`;
   }
 
   const missing = reward.cost - ctx.state.points;
   if (missing > 0) {
-    dialog(container, `${icon}${title}<p>Earn ${number.format(missing)} more Karma points to redeem this reward.</p>
-      <div class="community-actions">${close}</div>`);
-    return;
+    return `${icon}${title}<p>Earn ${number.format(missing)} more Karma points to redeem this reward.</p>
+      <div class="community-actions">${close}</div>`;
   }
 
-  const element = dialog(container, `${icon}${title}
+  return `${icon}${title}
     <p>Use ${number.format(reward.cost)} Karma points? Your remaining balance will be ${number.format(ctx.state.points - reward.cost)} points.</p>
     <div class="community-actions">
       <button class="community-btn" type="button" data-confirm-reward>Confirm redemption</button>
-      <button class="community-btn community-btn--quiet" type="button" data-dialog-close>Cancel</button>
-    </div>`);
-  element.querySelector('[data-confirm-reward]').addEventListener('click', () => {
+      <button class="community-btn community-btn--quiet" type="button" data-dialog-close autofocus>Cancel</button>
+    </div>`;
+}
+
+function openReward(ctx, container, rewardId, trigger = document.activeElement) {
+  const reward = rewards.find(entry => entry.id === rewardId);
+  const redeemed = ctx.state.redeemed.find(entry => entry.id === rewardId);
+  if (!reward) return;
+  const element = dialog(container, rewardDialogBody(ctx, reward, redeemed), { trigger });
+  element.querySelector('[data-confirm-reward]')?.addEventListener('click', () => {
     if (ctx.state.points < reward.cost || ctx.state.redeemed.some(entry => entry.id === rewardId)) return;
     ctx.state.points -= reward.cost;
     ctx.state.redeemed.push({
@@ -389,13 +401,14 @@ function openReward(ctx, container, rewardId) {
     ctx.state.alertsRead = false;
     persist(ctx);
     ctx.toast('Karma reward redeemed.');
-    ctx.root.querySelector(`[data-reward="${rewardId}"]`)?.focus({ preventScroll: true });
-    openReward(ctx, ctx.root.querySelector('.community'), rewardId);
+    const nextTrigger = ctx.root.querySelector(`[data-reward="${rewardId}"]`);
+    openReward(ctx, ctx.root.querySelector('.community'), rewardId, nextTrigger);
   });
 }
 
 function gearUrl(entry) {
   const address = new URL(window.location.href);
+  address.pathname = address.pathname.replace(/\/figma-sheet\/?$/, '/');
   address.search = '';
   address.hash = '';
   address.searchParams.set('gear', entry.id);
@@ -404,19 +417,64 @@ function gearUrl(entry) {
   return address.href;
 }
 
-function gearTag(ctx, container, entry) {
-  const isLocalFile = location.protocol === 'file:';
-  const target = isLocalFile ? `NMU gear tag ${entry.id}: ${entry.name}` : gearUrl(entry);
-  const svg = ctx.qr(target);
-  const element = dialog(container, `
+function gearDialogBody(ctx, entry, svg, isLocalFile) {
+  return `
+    <button class="community-btn community-btn--quiet community-dialog-dismiss" type="button" data-dialog-close aria-label="Close QR tag">${ctx.icon('x', 18)}</button>
     ${symbol(ctx, 'qr-code')}<h2 id="community-dialog-title">${ctx.esc(entry.name)}</h2>
     <p>${isLocalFile ? 'Scan to read this item’s NMU gear label.' : 'Scan this tag to open a found report for this item.'}</p>
     <div class="community-qr" role="img" aria-label="QR tag for ${ctx.esc(entry.name)}">${svg}</div>
     <div class="community-actions">
       <button class="community-btn" type="button" data-download-gear>${ctx.icon('download', 16)} Download QR</button>
+      <button class="community-btn community-btn--subtle" type="button" data-share-gear>${ctx.icon('share-2', 16)} Share tag</button>
       <button class="community-btn community-btn--quiet" type="button" data-remove-gear>Remove tag</button>
-      <button class="community-btn community-btn--quiet" type="button" data-dialog-close>Close</button>
-    </div>`);
+    </div>
+    <p class="community-dialog-status" role="status" data-gear-status></p>`;
+}
+
+function gearRemovalBody(ctx, entry) {
+  return `<h2 id="community-dialog-title">Remove this gear tag?</h2>
+    <p>${ctx.esc(entry.name)} will be removed from your vault.</p>
+    <div class="community-actions">
+      <button class="community-btn" type="button" data-confirm-remove>Remove tag</button>
+      <button class="community-btn community-btn--quiet" type="button" data-dialog-close autofocus>Cancel</button>
+    </div>`;
+}
+
+async function shareGear(element, entry, target, isLocalFile) {
+  const status = element.querySelector('[data-gear-status]');
+  if (navigator.share) {
+    try {
+      await navigator.share(isLocalFile ? { title: entry.name, text: target } : { title: entry.name, url: target });
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(target);
+    status.textContent = isLocalFile ? 'Gear label copied.' : 'Gear tag link copied.';
+  } catch {
+    const existing = element.querySelector('.community-share-value');
+    if (existing) {
+      existing.select();
+      return;
+    }
+    const field = document.createElement('input');
+    field.readOnly = true;
+    field.value = target;
+    field.className = 'community-share-value';
+    field.setAttribute('aria-label', isLocalFile ? 'Gear label to copy' : 'Gear tag link to copy');
+    status.textContent = 'Select and copy this tag to share it.';
+    element.append(field);
+    field.select();
+  }
+}
+
+function gearTag(ctx, container, entry, trigger = document.activeElement) {
+  const isLocalFile = location.protocol === 'file:';
+  const target = isLocalFile ? `NMU gear tag ${entry.id}: ${entry.name}` : gearUrl(entry);
+  const svg = ctx.qr(target);
+  const element = dialog(container, gearDialogBody(ctx, entry, svg, isLocalFile), { trigger });
   element.querySelector('[data-download-gear]').addEventListener('click', () => {
     const file = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(file);
@@ -426,20 +484,20 @@ function gearTag(ctx, container, entry) {
     element.append(link);
     link.click();
     link.remove();
+    element.querySelector('[data-gear-status]').textContent = 'QR download started.';
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+  element.querySelector('[data-share-gear]').addEventListener('click', () => shareGear(element, entry, target, isLocalFile));
   element.querySelector('[data-remove-gear]').addEventListener('click', () => {
-    const confirm = dialog(container, `
-      <h2 id="community-dialog-title">Remove this gear tag?</h2>
-      <p>${ctx.esc(entry.name)} will be removed from your vault.</p>
-      <div class="community-actions">
-        <button class="community-btn" type="button" data-confirm-remove>Remove tag</button>
-        <button class="community-btn community-btn--quiet" type="button" data-dialog-close>Cancel</button>
-      </div>`);
+    const confirm = dialog(container, gearRemovalBody(ctx, entry), {
+      trigger,
+      onClose: () => gearTag(ctx, container, entry, trigger),
+    });
     confirm.querySelector('[data-confirm-remove]').addEventListener('click', () => {
       ctx.state.gear = ctx.state.gear.filter(gear => gear.id !== entry.id);
       persist(ctx);
       ctx.toast('Gear tag removed from your vault.');
+      ctx.root.querySelector('[data-gear-add]')?.focus({ preventScroll: true });
     });
   });
 }
@@ -478,27 +536,38 @@ function bindProfile(ctx, container) {
     ctx.state.gear.unshift(entry);
     persist(ctx);
     ctx.toast('Gear tag created.');
-    ctx.root.querySelector(`[data-gear-view="${entry.id}"]`)?.focus({ preventScroll: true });
-    gearTag(ctx, ctx.root.querySelector('.community'), entry);
+    const trigger = ctx.root.querySelector(`[data-gear-view="${entry.id}"]`);
+    gearTag(ctx, ctx.root.querySelector('.community'), entry, trigger);
   });
   container.querySelectorAll('[data-gear-view]').forEach(button => button.addEventListener('click', () => {
     const entry = ctx.state.gear.find(gear => gear.id === button.dataset.gearView);
-    if (entry) gearTag(ctx, container, entry);
+    if (entry) gearTag(ctx, container, entry, button);
   }));
   container.querySelectorAll('[data-profile-item]').forEach(button => button.addEventListener('click', () => {
     ctx.go('detail', { itemId: button.dataset.profileItem });
   }));
   container.querySelector('[data-profile-leaderboard]').addEventListener('click', () => ctx.go('leaderboard', { leaderboardTab: 'heroes' }));
-  container.querySelector('[data-sign-out]').addEventListener('click', () => {
-    ctx.state.user = null;
-    ctx.save();
-    ctx.go('auth');
-  });
+  container.querySelector('[data-sign-out]').addEventListener('click', () => ctx.signOut());
 }
 
 export function renderCommunity(ctx) {
   const screens = { leaderboard: renderLeaderboard, alerts: renderAlerts, profile: renderProfile };
   return `<div class="community">${screens[ctx.state.screen](ctx)}</div>`;
+}
+
+export function renderCommunityFixture(ctx, name) {
+  const gear = ctx.state.gear[0] || { id: 'bag-01', name: 'Everyday Backpack', category: 'Bags' };
+  const fixtureBodies = {
+    'reward-confirm': () => rewardDialogBody(ctx, rewards[0]),
+    'reward-voucher': () => rewardDialogBody(ctx, rewards[0], { code: 'NMU-COFFEE-CAMP' }),
+    'reward-insufficient': () => rewardDialogBody(ctx, rewards[1]),
+    'gear-qr': () => gearDialogBody(ctx, gear, ctx.qr(gearUrl(gear)), false),
+    'gear-remove': () => gearRemovalBody(ctx, gear),
+  };
+  if (!Object.hasOwn(fixtureBodies, name)) return '';
+  const titleId = `community-dialog-title-${name}`;
+  const body = fixtureBodies[name]().replace('id="community-dialog-title"', `id="${titleId}"`).replace(' autofocus', '');
+  return `<section class="community community-fixture-overlay"><dialog class="community-dialog community-dialog--fixture" aria-labelledby="${titleId}" open>${body}</dialog></section>`;
 }
 
 export function bindCommunity(ctx) {
@@ -511,14 +580,20 @@ export function bindCommunity(ctx) {
     ctx.root.querySelector(`[data-tab-value="${tabValue}"]`)?.focus({ preventScroll: true });
   }));
   container.querySelectorAll('[data-reward]').forEach(button => button.addEventListener('click', () => {
-    openReward(ctx, container, button.dataset.reward);
+    openReward(ctx, container, button.dataset.reward, button);
   }));
   container.querySelectorAll('[data-accept-match]').forEach(button => button.addEventListener('click', () => {
-    const itemId = button.dataset.acceptMatch;
+    const { acceptMatch: itemId, lostReport } = button.dataset;
+    const claimant = ctx.state.user?.email?.toLowerCase();
+    if (claimant && lostReport) {
+      (ctx.state.acceptedMatches[claimant] ||= {})[itemId] = lostReport;
+      ctx.save();
+    }
     ctx.go('detail', { itemId });
   }));
   container.querySelectorAll('[data-dismiss-match]').forEach(button => button.addEventListener('click', () => {
-    ctx.state.dismissed.push(button.dataset.dismissMatch);
+    const { lostReport, dismissMatch } = button.dataset;
+    ctx.state.dismissed.push(`${lostReport}:${dismissMatch}`);
     persist(ctx);
     ctx.root.querySelector('[data-tab-value="matches"]')?.focus({ preventScroll: true });
     ctx.toast('Match dismissed.');

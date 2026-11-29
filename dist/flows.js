@@ -1,3 +1,5 @@
+import { analyzePhoto, suggestPhotoDetails } from './photo-analysis.js';
+
 const defaultItemId = 'airpods';
 const demoPin = '8492';
 const desks = ['Gate 2 Security', 'Main Gate Security', 'Student Affairs Desk', 'Central Library Front Desk'];
@@ -7,12 +9,21 @@ const quickReplies = [
   ['clock-3', 'I’m in a lecture until 2 PM'],
   ['camera', 'Can you send a closer photo?'],
 ];
+const modeWords = {
+  lost: ['Give classmates enough detail to spot what you’re missing.', 'Keep a distinctive detail private so you can prove the item is yours.'],
+  found: ['Help the owner recognize it and choose how they can pick it up.', 'A security desk can hold the item, and a private ownership question helps it reach the right person.'],
+};
+const ownershipMismatch = 'That detail doesn’t match. Check the question and try again.';
+const pinMismatch = 'This PIN doesn’t match. Ask the owner to check their code.';
 
 const conversationKey = state => state.itemId || defaultItemId;
 const selectedItem = ctx => ctx.item(ctx.state.itemId || defaultItemId);
 const chatItem = ctx => ctx.item(conversationKey(ctx.state)) || ctx.item(defaultItemId);
 const successItem = ctx => ctx.item(ctx.state.successItemId) || selectedItem(ctx);
-const owned = (ctx, item) => Boolean(item.authorEmail && item.authorEmail.toLowerCase() === ctx.state.user?.email?.toLowerCase() || item.own && ctx.state.user?.id === '223101258');
+const owned = (ctx, item) => Boolean(
+  item.authorEmail && item.authorEmail.toLowerCase() === ctx.state.user?.email?.toLowerCase()
+  || item.own && ctx.state.user?.email?.toLowerCase() === 'amr223101258@nmu.edu.eg'
+);
 const claimPin = (ctx, item) => String(ctx.state.claimed?.[item.id] || demoPin);
 const checked = (ctx, item) => Boolean(ctx.state.verified?.[item.id] || owned(ctx, item));
 const label = status => ({ lost: 'Lost', found: 'Found' }[status] || 'Returned');
@@ -49,11 +60,12 @@ function statusPill(ctx, status) {
 }
 
 function locationCard(ctx, item) {
+  const active = !ctx.state.completed?.[item.id];
   return `<div class="flow-card flow-location">
     <div class="flow-mini-map" aria-hidden="true"><span class="flow-mini-map-pin">${symbol(ctx, 'map-pin', 22)}</span></div>
     <div class="flow-location-copy">
       <div><h3>${escape(ctx, item.building)}</h3><p>${escape(ctx, item.desk || item.location || 'Campus location')}</p></div>
-      <button type="button" class="flow-icon-btn" id="flow-show-map" aria-label="Show item on Campus Radar">${symbol(ctx, 'map', 19)}</button>
+      ${active ? `<button type="button" class="flow-icon-btn" id="flow-show-map" aria-label="Show item on Campus Radar">${symbol(ctx, 'map', 19)}</button>` : ''}
     </div>
   </div>`;
 }
@@ -95,7 +107,7 @@ function detail(ctx) {
   const date = item.time || 'Just now';
   const poster = item.poster || 'Campus student';
   const zoom = photo && alt === photo;
-  const photoBlock = photo ? `<img id="flow-hero-photo" src="${photo}" alt="${escape(ctx, item.title)}">` : symbol(ctx, 'package', 73);
+  const photoBlock = photo ? `<img id="flow-hero-photo" src="${photo}" alt="${escape(ctx, item.title)}" draggable="false">` : symbol(ctx, 'package', 73);
   return `<section class="flow-page flow-detail">
     <div class="flow-head has-action"><div class="flow-head-main">${backButton(ctx)}<h1>${escape(ctx, item.title)}</h1><div class="flow-meta"><span>${symbol(ctx, 'tag', 15)} ${escape(ctx, item.category)}</span><span>${symbol(ctx, 'clock-3', 15)} ${escape(ctx, date)}</span></div></div>
     <button type="button" class="flow-icon-btn" id="flow-share" aria-label="Share item">${symbol(ctx, 'share-2', 19)}</button></div>
@@ -149,7 +161,9 @@ function starterMessages(ctx, item) {
 
 function chat(ctx) {
   const item = chatItem(ctx);
-  if (!item) return '';
+  if (!item || item.id !== conversationKey(ctx.state)) {
+    return `<section class="flow-page flow-chat"><div class="flow-head-main">${backButton(ctx)}<h1>Conversation unavailable</h1><p>Open campus messages to browse current conversations.</p></div><div>${action(ctx, 'flow-chat-recovery', 'Open Campus Messages', 'primary', 'message-circle')}</div></section>`;
+  }
   const choices = [...new Set([defaultItemId, 'wallet', ...Object.keys(ctx.state.messages || {}), item.id])]
     .map(id => ctx.item(id)).filter(Boolean);
   const poster = item.poster || 'Campus student';
@@ -187,7 +201,7 @@ function chat(ctx) {
           ${history.length ? '' : '<p class="flow-subline">Start with a quick reply or send your own message.</p>'}
         </div>
         ${isComplete ? '' : `<div class="flow-chat-replies" aria-label="Quick replies">${quickReplies.map(([icon, copy], index) => `<button class="flow-chip" type="button" data-flow-reply="${index}">${symbol(ctx, icon, 14)} ${escape(ctx, copy)}</button>`).join('')}</div>
-        <form class="flow-compose" id="flow-compose"><input class="flow-input" id="flow-message" type="text" maxlength="500" placeholder="Message the finder…" autocomplete="off" aria-label="Message"><button class="flow-btn is-primary" type="submit" aria-label="Send message">${symbol(ctx, 'send', 19)}</button></form>`}`}
+        <form class="flow-compose" id="flow-compose"><input class="flow-input" id="flow-message" type="text" maxlength="500" placeholder="${item.status === 'found' ? 'Message the finder…' : 'Message the owner…'}" autocomplete="off" aria-label="Message"><button class="flow-btn is-primary" type="submit" aria-label="Send message" disabled>${symbol(ctx, 'send', 19)}</button></form>`}`}
         <div class="flow-chat-footer"><span>${symbol(ctx, 'lock-keyhole', 14)} In-app chat keeps phone numbers private.</span>${whats}</div>
       </div>
     </div>
@@ -280,9 +294,9 @@ function ensureOwnership(ctx, item) {
   const error = node(ctx, '#flow-answer-error');
   const provided = normalizeAnswer(input.value);
   const expected = normalizeAnswer(item.answer || '');
-  if (!provided || (expected && !provided.includes(expected))) {
+  if (!provided || !expected || !` ${provided} `.includes(` ${expected} `)) {
     input.setAttribute('aria-invalid', 'true');
-    error.textContent = provided ? 'That detail doesn’t match. Check the question and try again.' : 'Enter your answer to continue.';
+    error.textContent = provided ? ownershipMismatch : 'Enter your answer to continue.';
     error.hidden = false;
     input.focus();
     return false;
@@ -292,12 +306,29 @@ function ensureOwnership(ctx, item) {
   return true;
 }
 
-async function copy(ctx, value, message) {
+function manualCopy(ctx, value, type, fixture = false) {
+  return `<dialog class="flow-card flow-copy-dialog${fixture ? ' is-fixture' : ''}" aria-labelledby="flow-copy-title" ${fixture ? 'open' : ''}>
+    <div class="flow-copy-heading"><span class="flow-square">${symbol(ctx, 'copy')}</span><h2 id="flow-copy-title">Copy ${type}</h2></div>
+    <p>Select and copy the ${type === 'item link' ? 'link' : 'PIN'} below.</p>
+    <input class="flow-input" type="text" value="${escape(ctx, value)}" aria-label="${type}" readonly>
+    <form method="dialog"><button type="submit" class="flow-btn is-primary">Done</button></form>
+  </dialog>`;
+}
+
+async function copy(ctx, value, message, type) {
   try {
     await navigator.clipboard.writeText(value);
     ctx.toast(message);
   } catch {
-    ctx.toast('Select the code or link to copy it manually.');
+    const page = node(ctx, '.flow-page');
+    if (!page?.isConnected || page.querySelector('.flow-copy-dialog')) return;
+    page.insertAdjacentHTML('beforeend', manualCopy(ctx, value, type));
+    const dialog = page.querySelector('.flow-copy-dialog');
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.showModal();
+    const input = dialog.querySelector('input');
+    input.focus();
+    input.select();
   }
 }
 
@@ -337,7 +368,7 @@ function bindDetail(ctx) {
         if (error.name === 'AbortError') return;
       }
     }
-    await copy(ctx, link.href, 'Item link copied.');
+    await copy(ctx, link.href, 'Item link copied.', 'item link');
   });
   on(ctx, '#flow-show-map', 'click', () => ctx.go('map', { mapItemId: item.id }));
   on(ctx, '#flow-answer', 'input', event => {
@@ -394,20 +425,6 @@ function compressedImage(file) {
   });
 }
 
-function imageGuess(ctx, filename) {
-  const patterns = [
-    [/airpod|headphone|earbud/i, 'Audio', 'White', 'Apple', 'White AirPods Pro'],
-    [/wallet|purse/i, 'Accessories', 'Black', '', 'Black leather wallet'],
-    [/key/i, 'Keys', 'Silver', '', 'Silver keyring'],
-    [/bag|backpack/i, 'Bags', 'Navy', '', 'Navy backpack'],
-    [/calc/i, 'Calculators', 'Black', 'Casio', 'Casio Scientific Calculator'],
-    [/student|badge|campus-id/i, 'Student IDs', 'White', '', 'NMU Student ID'],
-  ];
-  const [, guess, color, brand, title] = patterns.find(([pattern]) => pattern.test(filename)) || [null, 'Electronics', 'Space Gray', 'Apple', 'Space Gray MacBook Pro'];
-  const category = ctx.categories.find(entry => entry.name.toLowerCase() === guess.toLowerCase())?.name || 'Electronics';
-  return { category, color, brand, title };
-}
-
 function bindPost(ctx) {
   const page = node(ctx, '.flow-post');
   const form = node(ctx, '#flow-post-form');
@@ -417,12 +434,13 @@ function bindPost(ctx) {
   const upload = node(ctx, '#flow-upload');
   const scanButton = node(ctx, '#flow-ai');
   const guesses = node(ctx, '#flow-ai-results');
-  const modeWords = {
-    lost: ['Give classmates enough detail to spot what you’re missing.', 'Keep a distinctive detail private so you can prove the item is yours.'],
-    found: ['Help the owner recognize it and choose how they can pick it up.', 'A security desk can hold the item, and a private ownership question helps it reach the right person.'],
-  };
+  const titleField = node(ctx, '#flow-item-title');
+  const categoryField = node(ctx, '#flow-category-value');
   let image = '';
+  let photoAnalysis = null;
+  let photoInsight = null;
   let guessedTags = null;
+  let attachedSuggestions = {};
   let imageVersion = 0;
   let readingImage = false;
 
@@ -450,7 +468,7 @@ function bindPost(ctx) {
   }
 
   function setCategory(category) {
-    node(ctx, '#flow-category-value').value = category;
+    categoryField.value = category;
     node(ctx, '#flow-category-error').hidden = true;
     all(ctx, '[data-flow-category]', button => button.setAttribute('aria-pressed', String(button.dataset.flowCategory === category)));
   }
@@ -460,7 +478,10 @@ function bindPost(ctx) {
   if (source && ctx.buildings.includes(source.building)) node(ctx, '#flow-building').value = source.building;
   setMode(page.dataset.mode);
   all(ctx, '[data-flow-mode]', button => button.addEventListener('click', () => setMode(button.dataset.flowMode)));
-  all(ctx, '[data-flow-category]', button => button.addEventListener('click', () => setCategory(button.dataset.flowCategory)));
+  all(ctx, '[data-flow-category]', button => button.addEventListener('click', () => {
+    delete attachedSuggestions.category;
+    setCategory(button.dataset.flowCategory);
+  }));
   all(ctx, '[data-flow-switch]', button => button.addEventListener('click', () => {
     const enabled = button.getAttribute('aria-checked') !== 'true';
     button.setAttribute('aria-checked', String(enabled));
@@ -477,15 +498,24 @@ function bindPost(ctx) {
     try {
       if (file.size > 15 * 1024 * 1024) throw new Error('Choose an image under 15 MB.');
       const resized = await compressedImage(file);
+      const descriptor = await analyzePhoto(resized, { useModel: false }).catch(() => null);
       if (version !== imageVersion || !form.isConnected) return;
+      if (titleField.value === attachedSuggestions.title) titleField.value = '';
+      if (categoryField.value === attachedSuggestions.category) setCategory('');
+      attachedSuggestions = {};
       image = resized;
+      photoAnalysis = descriptor;
+      photoInsight = analyzePhoto(resized).catch(() => null).then((enhanced) => {
+        if (enhanced && version === imageVersion) photoAnalysis = enhanced;
+        return enhanced;
+      });
       guessedTags = null;
       preview.src = image;
       preview.hidden = false;
       guesses.hidden = true;
       node(ctx, '#flow-upload-empty').hidden = true;
       node(ctx, '#flow-upload-change').hidden = false;
-      info.textContent = 'Photo ready. Auto-fill can suggest a title and tags.';
+      info.textContent = descriptor ? 'Photo ready for visual matching.' : 'Photo added. Describe its shape, color or markings to help us match it.';
     } catch (error) {
       if (version !== imageVersion || !form.isConnected) return;
       info.textContent = error.message;
@@ -497,7 +527,7 @@ function bindPost(ctx) {
       }
     }
   });
-  on(ctx, '#flow-ai', 'click', () => {
+  on(ctx, '#flow-ai', 'click', async () => {
     if (!image) {
       info.textContent = 'Add an item photo to use AI Vision.';
       info.classList.add('flow-error');
@@ -505,26 +535,35 @@ function bindPost(ctx) {
       return;
     }
     info.classList.remove('flow-error');
-    info.textContent = 'Scanning your photo in demo mode…';
+    info.textContent = 'Looking for details in your photo…';
     scanButton.disabled = true;
     const version = imageVersion;
-    setTimeout(() => {
-      if (version !== imageVersion || !form.isConnected) return;
-      guessedTags = imageGuess(ctx, upload.files[0]?.name || '');
+    const enhanced = await photoInsight;
+    const suggestion = enhanced ? await suggestPhotoDetails(enhanced).catch(() => null) : null;
+    if (version !== imageVersion || !form.isConnected) return;
+    guessedTags = { ...suggestion, color: suggestion?.color || photoAnalysis?.dominantColor || '' };
+    if (!categoryField.value && ctx.categories.some(entry => entry.name === guessedTags.category)) {
       setCategory(guessedTags.category);
-      const title = node(ctx, '#flow-item-title');
-      if (!title.value.trim()) title.value = guessedTags.title;
-      guesses.innerHTML = [
-        [categoryIcon(ctx, guessedTags.category), guessedTags.category],
-        ['palette', guessedTags.color],
-        ['tag', guessedTags.brand],
-      ].filter(([, value]) => value).map(([icon, value]) => `<span class="flow-pill">${symbol(ctx, icon, 13)} ${escape(ctx, value)}</span>`).join('');
-      guesses.hidden = false;
-      scanButton.disabled = false;
-      info.textContent = 'Simulated tags added. Check them before publishing.';
-    }, 650);
+      attachedSuggestions.category = guessedTags.category;
+    }
+    if (!titleField.value.trim() && guessedTags.title) {
+      titleField.value = guessedTags.title;
+      attachedSuggestions.title = guessedTags.title;
+    }
+    const tags = [
+      ['tag', guessedTags.type],
+      [categoryIcon(ctx, guessedTags.category), guessedTags.category],
+      ['palette', guessedTags.color],
+    ].filter(([, value]) => value);
+    guesses.innerHTML = tags.map(([icon, value]) => `<span class="flow-pill">${symbol(ctx, icon, 13)} ${escape(ctx, value)}</span>`).join('');
+    guesses.hidden = !tags.length;
+    scanButton.disabled = false;
+    info.textContent = guessedTags.title
+      ? 'Review the suggested details before publishing.'
+      : 'Add the item name and a distinctive detail to help us find the right match.';
   });
   form.addEventListener('input', event => {
+    if (event.target === titleField) delete attachedSuggestions.title;
     if (typeof event.target.setCustomValidity === 'function') event.target.setCustomValidity('');
   });
   form.addEventListener('submit', event => {
@@ -557,6 +596,7 @@ function bindPost(ctx) {
       return error('whatsapp', 'Enter a number starting with + and your country code.');
     }
     const user = ctx.state.user;
+    const suggestedType = category === guessedTags?.category ? guessedTags.type : undefined;
     const item = {
       id: globalThis.crypto.randomUUID?.() || `post-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       status: page.dataset.mode,
@@ -571,12 +611,12 @@ function bindPost(ctx) {
       faculty: user?.faculty || 'NMU',
       time: 'Just now',
       image,
+      photoAnalysis: photoAnalysis || undefined,
       desk: fields.get('desk') || '',
       question,
       answer,
       whatsapp,
-      color: guessedTags?.color || '',
-      brand: guessedTags?.brand || '',
+      vision: image ? { type: suggestedType, color: photoAnalysis?.dominantColor, tags: suggestedType ? guessedTags.tags : undefined } : undefined,
       matchItemId: page.dataset.mode === 'found' ? source?.id : undefined,
     };
     form.querySelector('[type=submit]').disabled = true;
@@ -587,14 +627,22 @@ function bindPost(ctx) {
     ctx.activity({ title: 'Report published · +50 Karma', description: item.title, icon: 'zap', tone: 'amber', screen: 'detail', itemId: item.id });
     ctx.save();
     ctx.go('success', { successType: 'posted', successItemId: item.id, successPreview: null });
+    void ctx.refreshPhotoAnalysis();
+    if (photoInsight && !item.photoAnalysis?.model) {
+      void photoInsight.then(enhanced => {
+        if (enhanced?.model) ctx.updatePhotoAnalysis(item, enhanced);
+      });
+    }
   });
 }
 
 function bindChat(ctx) {
+  on(ctx, '#flow-chat-recovery', 'click', () => ctx.go('chat', { itemId: defaultItemId }));
   const item = chatItem(ctx);
   if (!item) return;
   const messages = node(ctx, '#flow-message-list');
   const input = node(ctx, '#flow-message');
+  const sendButton = node(ctx, '#flow-compose button');
 
   function scrollEnd() {
     if (messages) messages.scrollTop = messages.scrollHeight;
@@ -619,15 +667,17 @@ function bindChat(ctx) {
     message.append(bubble, sent);
     messages.append(message);
     input.value = '';
+    sendButton.disabled = true;
     scrollEnd();
   }
 
   all(ctx, '[data-flow-chat-thread]', button => button.addEventListener('click', () => {
-    ctx.go('chat', { itemId: button.dataset.flowChatThread });
+    if (button.dataset.flowChatThread !== item.id) ctx.go('chat', { itemId: button.dataset.flowChatThread });
   }));
   all(ctx, '[data-flow-reply]', button => button.addEventListener('click', () => {
     sendMessage(quickReplies[Number(button.dataset.flowReply)][1]);
   }));
+  on(ctx, '#flow-message', 'input', () => { sendButton.disabled = !input.value.trim(); });
   on(ctx, '#flow-compose', 'submit', event => {
     event.preventDefault();
     sendMessage(input.value);
@@ -647,12 +697,13 @@ function bindChat(ctx) {
     const error = node(ctx, '#flow-pin-error');
     if (!/^\d{4}$/.test(field.value) || field.value !== claimPin(ctx, item)) {
       field.setAttribute('aria-invalid', 'true');
-      error.textContent = field.value.length === 4 ? 'This PIN doesn’t match. Ask the owner to check their code.' : 'Enter the owner’s 4-digit PIN.';
+      error.textContent = field.value.length === 4 ? pinMismatch : 'Enter the owner’s 4-digit PIN.';
       error.hidden = false;
       field.focus();
       return;
     }
-    const related = item.matchItemId || ctx.matches().find(match => match.found === item.id)?.lost;
+    const claimant = ctx.state.user?.email?.toLowerCase();
+    const related = ctx.state.acceptedMatches?.[claimant]?.[item.id] || item.matchItemId;
     (ctx.state.completed ||= {})[item.id] = true;
     if (related) ctx.state.completed[related] = true;
     ctx.state.points += 100;
@@ -673,10 +724,10 @@ function bindSuccess(ctx) {
     ctx.render();
     node(ctx, `[data-flow-success="${type}"]`)?.focus({ preventScroll: true });
   }));
-  on(ctx, '#flow-copy-pin', 'click', () => copy(ctx, item ? claimPin(ctx, item) : demoPin, 'Handover PIN copied.'));
+  on(ctx, '#flow-copy-pin', 'click', () => copy(ctx, item ? claimPin(ctx, item) : demoPin, 'Handover PIN copied.', 'handover PIN'));
   on(ctx, '#flow-success-home', 'click', () => ctx.go('home'));
   on(ctx, '#flow-success-rank', 'click', () => ctx.go('leaderboard'));
-  on(ctx, '#flow-success-chat', 'click', () => item && ctx.go('chat', { itemId: item.id, chatItemId: item.id }));
+  on(ctx, '#flow-success-chat', 'click', () => item && ctx.go('chat', { itemId: item.id }));
 }
 
 export function bindFlows(ctx) {
@@ -704,11 +755,11 @@ function modeButtons(mode) {
 function post(ctx) {
   const mode = ctx.state.postMode === 'found' ? 'found' : 'lost';
   const source = ctx.item(ctx.state.prefillItemId);
-  const title = source?.title || ctx.state.gearDraft?.title;
+  const title = String(source?.title || ctx.state.gearDraft?.title || '').slice(0, 72);
   const tagCategory = ctx.state.gearDraft?.category;
   const category = source?.category || (ctx.categories.some(entry => entry.name === tagCategory) ? tagCategory : '');
   return `<section class="flow-page flow-post" data-mode="${mode}">
-    <div class="flow-head"><div class="flow-head-main">${backButton(ctx)}<h1>Post an item</h1><p id="flow-mode-workflow"></p></div></div>
+    <div class="flow-head"><div class="flow-head-main">${backButton(ctx)}<h1>Post an item</h1><p id="flow-mode-workflow">${modeWords[mode][0]}</p></div></div>
     <div class="flow-tabs" aria-label="Report type">${modeButtons(mode)}</div>
     <form id="flow-post-form" class="flow-post-grid">
       <div class="flow-post-side">
@@ -724,12 +775,12 @@ function post(ctx) {
           <p class="flow-subline" id="flow-upload-status" role="status"></p>
           <div class="flow-ai-results" id="flow-ai-results" hidden></div>
         </section>
-        <div class="flow-card flow-card-pad flow-tip">${symbol(ctx, 'shield-check', 19)}<p id="flow-mode-tip"></p></div>
+        <div class="flow-card flow-card-pad flow-tip">${symbol(ctx, 'shield-check', 19)}<p id="flow-mode-tip">${modeWords[mode][1]}</p></div>
       </div>
       <div class="flow-stack">
         <section class="flow-card flow-card-pad flow-section">
           <h2 class="flow-section-title">${symbol(ctx, 'tag', 19)} Item details</h2>
-          <label class="flow-field"><span>Item title</span><input class="flow-input" name="title" id="flow-item-title" maxlength="72" autocomplete="off" placeholder="e.g. Space Gray MacBook Pro" value="${escape(ctx, title)}" required></label>
+          <label class="flow-field"><span>Item title</span><input class="flow-input" name="title" id="flow-item-title" maxlength="72" autocomplete="off" placeholder="e.g. Blue insulated water bottle" value="${escape(ctx, title)}" required></label>
           <label class="flow-field"><span>Detailed description</span><textarea class="flow-input" name="description" maxlength="360" id="flow-item-description" placeholder="Where, when, and what makes this item recognizable?" required></textarea></label>
           <div class="flow-field-group">
             <span id="flow-category-label">Category</span><input type="hidden" name="category" id="flow-category-value" value="${escape(ctx, category)}">
@@ -760,4 +811,126 @@ function post(ctx) {
       </div>
     </form>
   </section>`;
+}
+
+function showFixtureError(fragment, fieldSelector, errorSelector, message, value = '') {
+  const field = fragment.querySelector(fieldSelector);
+  const error = fragment.querySelector(errorSelector);
+  if (!field || !error) return;
+  field.setAttribute('value', value);
+  field.setAttribute('aria-invalid', 'true');
+  field.dataset.fixtureFocus = '';
+  error.hidden = false;
+  error.textContent = message;
+}
+
+function openFixtureMenu(select, icon) {
+  if (!select) return;
+  select.dataset.fixtureFocus = '';
+  const list = document.createElement('div');
+  list.className = 'flow-fixture-menu';
+  list.setAttribute('role', 'listbox');
+  Array.from(select.options).filter(option => option.value).forEach(option => {
+    const row = document.createElement('div');
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(option.selected));
+    row.textContent = option.textContent;
+    if (option.selected) row.insertAdjacentHTML('beforeend', icon);
+    list.append(row);
+  });
+  select.after(list);
+}
+
+function fillPostFixture(ctx, fragment, variant) {
+  const select = selector => fragment.querySelector(selector);
+  select('#flow-post-date').setAttribute('value', '2026-11-24T09:30');
+  if (!variant) return;
+  const example = ctx.item('macbook');
+  const category = example?.category || 'Electronics';
+  const building = example?.building || 'Central Library';
+  select('#flow-item-title').setAttribute('value', example?.title || 'Space Gray MacBook Pro');
+  select('#flow-item-description').textContent = 'Found near the second-floor study tables, beside a notebook.';
+  select('#flow-category-value').setAttribute('value', category);
+  fragment.querySelectorAll('[data-flow-category]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.flowCategory === category)));
+  [...select('#flow-building').options].find(option => option.value === building)?.setAttribute('selected', '');
+
+  if (['post-expanded', 'post-desk-open', 'post-whatsapp-error'].includes(variant)) {
+    for (const key of ['desk', 'check', 'whatsapp']) {
+      select(`[data-flow-switch="${key}"]`).setAttribute('aria-checked', 'true');
+      select(`#flow-option-${key}`).hidden = false;
+    }
+    select('[name=question]').setAttribute('value', 'What sticker is on the underside?');
+    select('[name=answer]').setAttribute('value', 'A green planet');
+    const desk = select('[name=desk]');
+    [...desk.options].find(option => option.value === 'Gate 2 Security')?.setAttribute('selected', '');
+    if (variant === 'post-desk-open') openFixtureMenu(desk, symbol(ctx, 'check', 15));
+    if (variant === 'post-whatsapp-error') {
+      const phone = select('[name=whatsapp]');
+      phone.setAttribute('value', '010');
+      phone.setAttribute('aria-invalid', 'true');
+      phone.dataset.fixtureFocus = '';
+      phone.insertAdjacentHTML('afterend', '<span class="flow-error">Enter a number starting with + and your country code.</span>');
+    }
+  }
+  if (variant === 'post-location-open') openFixtureMenu(select('#flow-building'), symbol(ctx, 'check', 15));
+  if (variant === 'post-ai-ready' && example?.image) {
+    select('#flow-upload-empty').hidden = true;
+    const preview = select('#flow-upload-preview');
+    preview.src = example.image;
+    preview.hidden = false;
+    select('#flow-upload-change').hidden = false;
+    select('#flow-upload-status').textContent = 'Review the suggested details before publishing.';
+    const guesses = select('#flow-ai-results');
+    guesses.hidden = false;
+    guesses.innerHTML = [
+      [categoryIcon(ctx, category), category], ['palette', 'Space Gray'], ['tag', 'Apple'],
+    ].map(([icon, value]) => `<span class="flow-pill">${symbol(ctx, icon, 13)} ${escape(ctx, value)}</span>`).join('');
+  }
+}
+
+export function renderFlowFixture(ctx, variant = '') {
+  if (variant === 'chat-sent') {
+    const item = chatItem(ctx);
+    if (item) {
+      const history = ctx.state.messages?.[item.id] || starterMessages(ctx, item);
+      const sent = { text: quickReplies[0][1], time: 'Today · 11:07', mine: true };
+      ctx = { ...ctx, state: { ...ctx.state, messages: { ...ctx.state.messages, [item.id]: [...history, sent] } } };
+    }
+  }
+  const template = document.createElement('template');
+  template.innerHTML = renderFlows(ctx);
+  const fragment = template.content;
+  if (ctx.state.screen === 'post') fillPostFixture(ctx, fragment, variant);
+  if (variant === 'detail-photo') {
+    const item = selectedItem(ctx);
+    const photo = fragment.querySelector('#flow-hero-photo');
+    if (item && photo) {
+      if (item.photo2) photo.src = item.photo2;
+      else photo.classList.add('is-close');
+      photo.alt = `${item.title} detail`;
+      fragment.querySelector('#flow-photo-count').textContent = '2 / 2';
+      fragment.querySelectorAll('[data-flow-photo]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.flowPhoto === '1')));
+    }
+  }
+  if (variant === 'detail-error') showFixtureError(fragment, '#flow-answer', '#flow-answer-error', ownershipMismatch, 'Black');
+  if (variant === 'chat-pin-error') showFixtureError(fragment, '#flow-pin', '#flow-pin-error', pinMismatch, '1234');
+  if (variant === 'chat-draft') {
+    const composer = fragment.querySelector('#flow-compose');
+    if (composer) {
+      const message = composer.querySelector('input');
+      message.setAttribute('value', 'Can we meet at the library entrance?');
+      message.dataset.fixtureFocus = '';
+      composer.querySelector('button').disabled = false;
+    }
+  }
+  if (variant === 'detail-copy' || variant === 'success-copy-dialog') {
+    const isLink = variant === 'detail-copy';
+    const item = isLink ? selectedItem(ctx) : successItem(ctx);
+    const value = isLink ? `${location.origin}/#detail/${item?.id || 'wallet'}` : item ? claimPin(ctx, item) : demoPin;
+    fragment.querySelector('.flow-page')?.insertAdjacentHTML('beforeend', `<div class="flow-fixture-scrim">${manualCopy(ctx, value, isLink ? 'item link' : 'handover PIN', true)}</div>`);
+  }
+  if (variant === 'success-copied') {
+    fragment.querySelector('.flow-page')?.insertAdjacentHTML('beforeend', `<div class="toast flow-fixture-toast">${symbol(ctx, 'circle-check', 20)}<span>Handover PIN copied.</span></div>`);
+  }
+  return template.innerHTML;
 }
